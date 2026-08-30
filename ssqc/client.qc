@@ -996,6 +996,11 @@ void () DecodeLevelParms = {
         // Must be after we've set up conditional options (e.g. hwguy reload).
         FO_Weapons_Init();
         InitFppProjectiles();
+
+        // Tulkas testing toggle: "localinfo tulkastest 1" enables a bundle of
+        // experimental balance changes currently under evaluation. Off by
+        // default. Synced to clients automatically via TFL_SendConfig.
+        tf_config.tulkastest = CF_GetSetting("tulkastest", "tulkastest", "0");
     }
 
     if (parm11)

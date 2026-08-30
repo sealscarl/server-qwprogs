@@ -1093,7 +1093,7 @@ void W_FireRocket(vector org, vector v_ang, float use_ctime=0) = {
     proj.solid = SOLID_BBOX;
 
     makevectors(v_ang);
-    proj.velocity = v_forward * FPP_Get(FPP_ROCKET)->speed;
+    proj.velocity = v_forward * FPP_Speed(FPP_ROCKET);
     proj.angles = vectoangles(proj.velocity);
 
     proj.touch = T_MissileTouch;
@@ -1206,7 +1206,7 @@ void RenderExplosion(vector origin) {
     multicast(origin, MULTICAST_PHS);
 }
 void T_RadiusBounce(entity inflictor, entity attacker, float bounce,
-                    entity ignore);
+                    entity ignore, entity skip_push_for);
 
 // REQUIRES: e.gren_type is set and supported by FO_GrenGetExp
 void FO_GrenExplode(entity e) {
@@ -1214,10 +1214,17 @@ void FO_GrenExplode(entity e) {
     ASSERTF_TRUE(FO_GrenGetExp(e.fpp.gren_type, exp));
 
     deathmsg = exp.deathmsg;
+
+    // The handheld concussion jump (tulkastest) already applied a
+    // deliberate push to the jumper directly; don't let this explosion's
+    // generic distance-based push overwrite it a fraction of a second
+    // later - see T_RadiusBounce's skip_push_for handling.
+    entity skip_push_for = self.tulkastest_handheld_jump ? self.owner : world;
+
     if (exp.type == kRadiusDamage)
         T_RadiusDamage(self, self.owner, exp.dmg, world);
     else if (exp.type == kRadiusBounce)
-        T_RadiusBounce(self, self.owner, exp.dmg, world);
+        T_RadiusBounce(self, self.owner, exp.dmg, world, skip_push_for);
 
     RenderExplosion(e.origin);
 }
@@ -1613,9 +1620,17 @@ void () W_Attack = {
     if (self.has_disconnected == TRUE)
         return;
 
-    if (self.tfstate & TFSTATE_RELOADING ||
-        self.tfstate & TFSTATE_NO_WEAPON)
+    if (self.tfstate & TFSTATE_NO_WEAPON)
         return;
+
+    if (self.tfstate & TFSTATE_RELOADING) {
+        if (!tf_config.tulkastest)
+            return;
+
+        // Cancel the reload and try to fire; the checks below (ammo, clip
+        // full again, etc.) still apply normally afterward.
+        FO_CancelReload();
+    }
 
     if (no_fire_mode)
         return;
@@ -1850,6 +1865,11 @@ void W_ChangeWeaponSlot(Slot slot) {
         self.queue_slot = slot;
 
     // halt if weapon is not ready to be fired
+    if (tf_config.tulkastest && (self.tfstate & TFSTATE_RELOADING) &&
+        !IsSameSlot(slot, self.current_slot)) {
+        FO_CancelReload();
+    }
+
     if (!WeaponReady())
         return;
 
@@ -2569,7 +2589,32 @@ void () W_WeaponFrame = {
             break;
     }
 
-    if (!WeaponReady())
+    // Under tulkastest, firing while reloading should cancel the reload
+    // (handled inside W_Attack) - but WeaponReady() considers a reloading
+    // weapon "not ready" and would return here before ever reaching that
+    // logic. Let a fire attempt through in that specific case (still
+    // subject to the normal attack_finished cooldown and TFSTATE_NO_WEAPON
+    // check) so the cancel can actually happen server-side, instead of only
+    // ever being predicted (and then corrected away) client-side.
+    //
+    // Require a *fresh* button press (not a held button) to trigger this:
+    // if cancelling too early leaves the clip still empty, FO_CheckForReload
+    // immediately force-starts a new reload, and since attack_finished isn't
+    // touched by reload start/cancel, a held button could otherwise
+    // cancel/re-reload every single frame. Releasing and re-pressing forces
+    // one attempt per click, matching how the weapon-switch cancel already
+    // requires an actual new input.
+    float fresh_fire_press = self.button0 && !self.reload_cancel_btn_down;
+
+    float unblock_fire_to_cancel_reload =
+        tf_config.tulkastest && fresh_fire_press &&
+        (self.tfstate & TFSTATE_RELOADING) &&
+        !(self.tfstate & TFSTATE_NO_WEAPON) &&
+        self.client_time >= self.attack_finished;
+
+    self.reload_cancel_btn_down = self.button0;
+
+    if (!WeaponReady() && !unblock_fire_to_cancel_reload)
         return;
 
     if (self.impulse != 0 && self.has_disconnected == 0)
@@ -2604,6 +2649,21 @@ void () W_WeaponFrame = {
         W_Attack();
         self.tfstate &= ~TFSTATE_AIMING;
         self.heat = 0;
+    }
+
+    // Optional per-player convenience: automatically start reloading once
+    // idle (not holding fire) if the clip isn't already full, instead of
+    // only being force-reloaded once the clip is completely empty. This
+    // matches an auto-reload option some other games offer, so players
+    // don't need to script reload into their movement binds if they'd
+    // rather not manage reloading manually. Off by default (normal
+    // behavior: reload only when empty, or when the player presses
+    // reload themselves); each player opts in individually with:
+    //   setinfo qwtf_autoreload 1
+    if (!self.button0 && WeaponReady() &&
+        FO_GetUserSetting(self, "qwtf_autoreload", "qar", "0") &&
+        FO_CanReload(self.current_slot)) {
+        FO_ReloadSlot(self.current_slot, FALSE);
     }
 };
 

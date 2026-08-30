@@ -196,7 +196,7 @@ static fo_projectile fpp_types[] = {
         "grenade2.mdl", "t_grenade", SND_GREN, TRUE},
     { FPP_HANDGRENADE,  MOVETYPE_BOUNCE,     600,
         "hgren2.mdl", "t_grenade", SND_THROWGREN},
-    { FPP_INCENDIARY,   MOVETYPE_FLYMISSILE, 800,
+    { FPP_INCENDIARY,   MOVETYPE_FLYMISSILE, PC_PYRO_INCENDIARY_SPEED,
         "lavaball.mdl", "t_lavaball", SND_RL, TRUE },
     { FPP_NAIL,         MOVETYPE_FLYMISSILE, 1500,
         "spike.mdl", "tr_spike", SND_NAIL },
@@ -244,8 +244,24 @@ void InitFppProjectiles() {
     }
 }
 
+// Returns the (possibly tulkastest-adjusted) speed for a projectile type,
+// without ever writing into fpp_types. FPP_Get() is called elsewhere with
+// compile-time-constant arguments purely for reads, and FTEQCC's optimizer
+// const-folds that pattern; writing through it (as an earlier version of
+// this function did) is rejected with a Q106 "assignment to const" error.
+float FPP_Speed(int fpp_type) {
+    if (tf_config.tulkastest) {
+        if (fpp_type == FPP_ROCKET)
+            return PC_SOLDIER_ROCKET_SPEED_TULKASTEST;
+        if (fpp_type == FPP_INCENDIARY)
+            return PC_PYRO_INCENDIARY_SPEED_TULKASTEST;
+    }
+
+    return FPP_Get(fpp_type)->speed;
+}
+
 float max_rewind_credit_ms(int fpp_type) {
-    return (FPP_Get(fpp_type)->speed < tf_config.rewind_fast_projectile_thresh) ?
+    return (FPP_Speed(fpp_type) < tf_config.rewind_fast_projectile_thresh) ?
         tf_config.max_rewind_slow_projectile_ms :
         tf_config.max_rewind_fast_projectile_ms;
 }

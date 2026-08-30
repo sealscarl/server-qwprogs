@@ -2,6 +2,14 @@
 //			VARS NOT REFERENCED BY C CODE
 //============================================================================
 
+// Placeholder for local test builds only. The public repo doesn't ship a
+// real value since it's used to authenticate against the fortressone.org
+// stats backend; production servers should define their own real secret
+// instead of using this one.
+#ifndef LOGIN_SALT
+#define LOGIN_SALT "localtest"
+#endif
+
 #ifndef VER
 #define VER "unknown"
 #endif
@@ -945,6 +953,10 @@ enum {
 #define PC_SOLDIER_GRENADE_MAX_1	4
 #define PC_SOLDIER_GRENADE_MAX_2	1
 #define PC_SOLDIER_ROCKET_SPEED 	900
+#define PC_SOLDIER_ROCKET_SPEED_TULKASTEST	1000
+#define TULKASTEST_HANDHELD_CONC_JUMP_BOOST		1200
+#define TULKASTEST_HANDHELD_CONC_JUMP_MAX_SPEED	1200
+#define TULKASTEST_HANDHELD_CONC_JUMP_VERTICAL_LIFT	500
 #define PC_SOLDIER_TF_ITEMS		0
 
 // Class Details for DEMOLITION MAN
@@ -1058,6 +1070,8 @@ enum {
 #define PC_PYRO_GRENADE_INIT_2		4
 #define PC_PYRO_GRENADE_MAX_1		4
 #define PC_PYRO_GRENADE_MAX_2		1
+#define PC_PYRO_INCENDIARY_SPEED	800
+#define PC_PYRO_INCENDIARY_SPEED_TULKASTEST	900
 #define PC_PYRO_TF_ITEMS		0
 #define PC_PYRO_AIRBLAST_RANGE	        400
 #define PC_PYRO_AIRBLAST_CELLS			55

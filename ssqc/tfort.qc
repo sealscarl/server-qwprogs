@@ -2328,7 +2328,12 @@ void () TeamFortress_ExplodePerson = {
     setorigin(proj, self.owner.origin);
     FOProj_Finalize(proj);
 
-    if ((self.owner.playerclass == PC_SCOUT) && (self.weapon != 10))
+    if (tf_config.tulkastest && self.weapon == GREN_CONC &&
+        IsHandheldConcJumpClass(self.owner.playerclass)) {
+        proj.tulkastest_handheld_jump = TRUE;
+        FO_HandheldConcJump(self.owner);
+    }
+    else if ((self.owner.playerclass == PC_SCOUT) && (self.weapon != 10))
         bprint(PRINT_MEDIUM, "No ", self.owner.netname,
                 ", swallowing the grenade isn't very effective!\n");
     else if (self.owner.playerclass == PC_SNIPER)

@@ -594,7 +594,7 @@ void W_FireIncendiaryCannon(vector org, vector v_ang, float use_ctime=0) {
     proj.solid = SOLID_BBOX;
 
     makevectors(v_ang);
-    proj.velocity = aim(self, 1000) * FPP_Get(FPP_INCENDIARY)->speed;
+    proj.velocity = aim(self, 1000) * FPP_Speed(FPP_INCENDIARY);
     proj.angles = vectoangles(proj.velocity);
     proj.touch = T_IncendiaryTouch;
     proj.think = SUB_Remove;

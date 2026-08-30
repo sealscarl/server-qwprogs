@@ -13,7 +13,7 @@ float (string ps_short, string ps_setting, string ps_default) CF_GetSetting;
 float IsFeigned(entity ent);
 
 void (entity inflictor, entity attacker, float bounce,
-      entity ignore) T_RadiusBounce;
+      entity ignore, entity skip_push_for) T_RadiusBounce;
 entity(entity scanner, float scanrange, float enemies,
        float friends) T_RadiusScan;
 
@@ -695,10 +695,86 @@ void () TeamFortress_Scan = {
     return;
 };
 
+// Handheld concussion jumping (tulkastest only): Scout and Medic can hold a
+// primed concussion grenade until it detonates on their own body, instead of
+// throwing it, to get a deliberate, capped movement boost.
+//
+// The concussion grenade's normal push (T_RadiusBounce) computes direction
+// from (target position - explosion position); at zero distance (exploding
+// on your own body) that's degenerate and gives little or no push. So this
+// uses a dedicated push instead, along the player's own momentum direction
+// at the moment of explosion (matching how a held frag/hand grenade jump
+// feels: you're boosted further along whatever direction you're already
+// moving, with no dependence on aim), and caps the result at
+// TULKASTEST_HANDHELD_CONC_JUMP_MAX_SPEED without ever slowing the player
+// down if they were already moving faster.
+float IsHandheldConcJumpClass(float pc) {
+    return pc == PC_SCOUT || pc == PC_MEDIC;
+}
+
+void FO_HandheldConcJump(entity player) {
+    vector vel = player.velocity;
+    vector horiz_vel = vel;
+    horiz_vel_z = 0;
+    float horiz_speed = vlen(horiz_vel);
+
+    if (horiz_speed > 1) {
+        // Has horizontal momentum: boost along that direction. The cap
+        // is applied to horizontal speed specifically (the same
+        // horizontal-only way movement speed is normally measured/read),
+        // so this reliably reaches the intended speed regardless of how
+        // much vertical motion is mixed in - never slowed below whatever
+        // horizontal speed the player already had.
+        vector horiz_dir = normalize(horiz_vel);
+        vector new_horiz = horiz_vel + horiz_dir * TULKASTEST_HANDHELD_CONC_JUMP_BOOST;
+        float new_horiz_speed = vlen(new_horiz);
+        float horiz_cap = max(TULKASTEST_HANDHELD_CONC_JUMP_MAX_SPEED, horiz_speed);
+        if (new_horiz_speed > horiz_cap)
+            new_horiz = new_horiz * (horiz_cap / new_horiz_speed);
+
+        player.velocity_x = new_horiz_x;
+        player.velocity_y = new_horiz_y;
+
+        // Small additional vertical lift on top, so the jump has some arc
+        // instead of being perfectly flat - but only when not already
+        // falling, so a downward-angled jump doesn't fight the fall with an
+        // upward kick.
+        if (vel_z >= 0)
+            player.velocity_z = vel_z + TULKASTEST_HANDHELD_CONC_JUMP_VERTICAL_LIFT;
+    } else {
+        // No horizontal momentum to derive a direction from (e.g. standing
+        // still, or moving purely vertically): boost straight up/down
+        // along whatever vertical motion already exists instead.
+        float vert_dir = (vel_z < 0) ? -1 : 1;
+        float new_vert = vel_z + vert_dir * TULKASTEST_HANDHELD_CONC_JUMP_BOOST;
+        float vert_cap = max(TULKASTEST_HANDHELD_CONC_JUMP_MAX_SPEED, fabs(vel_z));
+        if (fabs(new_vert) > vert_cap)
+            new_vert = vert_dir * vert_cap;
+
+        player.velocity_z = new_vert;
+    }
+
+    // Without this, the engine's ground-movement code can immediately
+    // re-clip/dampen the velocity we just set on the very next physics tick
+    // - the same reason the concussion explosion's own push (T_RadiusBounce)
+    // clears this flag for anyone it pushes.
+    if (player.flags & FL_ONGROUND)
+        player.flags -= FL_ONGROUND;
+}
+
 void CussSpeedBump()
 {
     entity p = self.owner;
-    self.nextthink = time + .3;
+
+    // Under tulkastest, check more often so ground friction between checks
+    // can't erode speed far below the 1000ups floor before it's corrected
+    // again (0.3s left enough of a gap that friction could drop a player
+    // from exactly 1000 down into the 950-985 range before the next check).
+    // Scale up the iteration cutoff to match, so the total active window
+    // stays about the same (~2.7s).
+    float interval = tf_config.tulkastest ? 0.1 : 0.3;
+    float max_iterations = tf_config.tulkastest ? 27 : 9;
+    self.nextthink = time + interval;
 
     if (!self.cnt) {
         makevectors(p.v_angle);
@@ -710,11 +786,35 @@ void CussSpeedBump()
             self.cnt = TRUE;
     } else {
         self.cnt2++;
-        if (vlen(p.velocity) > 1000)
-            p.velocity *= 0.9;
+        if (tf_config.tulkastest) {
+            // Ramp-sliding (and the speedometer players watch for it) is a
+            // horizontal-speed concept, so measure and clamp that
+            // specifically rather than full 3D velocity magnitude - full 3D
+            // speed can read well above 1000 from vertical motion alone
+            // while horizontal speed is still under the floor.
+            vector horiz_vel = p.velocity;
+            horiz_vel_z = 0;
+            float horiz_speed = vlen(horiz_vel);
+
+            if (horiz_speed > 1000) {
+                // Decay toward 1000ups but never below it, so ramp-sliding
+                // (which needs >=1000ups horizontal) stays available after
+                // a landing.
+                float newspeed = horiz_speed * 0.9;
+                if (newspeed < 1000)
+                    newspeed = 1000;
+
+                vector new_horiz = normalize(horiz_vel) * newspeed;
+                p.velocity_x = new_horiz_x;
+                p.velocity_y = new_horiz_y;
+            }
+        } else {
+            if (vlen(p.velocity) > 1000)
+                p.velocity *= 0.9;
+        }
     }
 
-    if (self.cnt2 > 9)
+    if (self.cnt2 > max_iterations)
         dremove(self);
 }
 
@@ -769,7 +869,7 @@ static void UpdateClientConcussion(entity player, float duration) {
 }
 
 void (entity inflictor, entity attacker, float bounce,
-      entity ignore) T_RadiusBounce = {
+      entity ignore, entity skip_push_for) T_RadiusBounce = {
     local float actual_cuss_time = cussgrentime;
     local float distance;
     local float points;
@@ -807,9 +907,19 @@ void (entity inflictor, entity attacker, float bounce,
                     && (head.classname != "building_sentrygun")
                     && (head.classname != "building_sentrygun_base")
                     && (points > 0)) {
-                    head.velocity = org - inflictor.origin;
-                    head.velocity = head.velocity * (points / 20);
-                    Predict_AddFilterEnt(head, inflictor);
+                    if (head != skip_push_for) {
+                        head.velocity = org - inflictor.origin;
+                        head.velocity = head.velocity * (points / 20);
+                        Predict_AddFilterEnt(head, inflictor);
+                    }
+                    // skip_push_for (the handheld conc jumper) already had
+                    // a dedicated, deliberate push applied - this generic
+                    // distance-based formula is near-zero/degenerate at
+                    // point-blank range anyway, and would otherwise
+                    // overwrite (not add to) the jump's velocity once this
+                    // explosion actually fires a fraction of a second
+                    // later. They still get the immunity/speedbump
+                    // treatment below like anyone else.
 
                     NB_ConcCapAction(head, head.playerclass, &head.tfstate,
                                      time, &head.conc_cap_time, kLaunch);
@@ -818,14 +928,20 @@ void (entity inflictor, entity attacker, float bounce,
                         if (head.flags & FL_ONGROUND)
                             head.flags = head.flags - FL_ONGROUND;
                     } else {
-                        if (head.playerclass == PC_MEDIC)
+                        if (head.playerclass == PC_MEDIC || tf_config.tulkastest)
                         {
                             if (NB_UseNewConc() || NB_NoCap()) {
                                 head = head.chain;
                                 continue;
                             }
 
-                            if (medicnocuss) {
+                            // Medic keeps its existing "medicnocuss" gate;
+                            // under tulkastest, every other class gets the
+                            // same immunity from the disorientation effect
+                            // (movement-impairing conc), while still taking
+                            // the explosion's push and the same post-landing
+                            // speed throttle medic already uses.
+                            if (head.playerclass != PC_MEDIC || medicnocuss) {
                                 entity speedbump;
                                 speedbump = spawn();
                                 speedbump.think = CussSpeedBump;

@@ -218,6 +218,16 @@ float coop;
 .float reload_started;          // when the reload started
 .float reload_finished;         // when the reload will finish
 
+// tulkastest: tracks whether button0 was already held down the last time we
+// used it to cancel a reload, so a held (not freshly-pressed) fire button
+// can't repeatedly cancel/re-trigger a fresh reload every single frame.
+.float reload_cancel_btn_down;
+
+// tulkastest: marks a self-detonated (handheld) concussion grenade
+// projectile, so its explosion knows to skip overwriting the jumper's
+// velocity (see T_RadiusBounce's skip_push_for handling).
+.float tulkastest_handheld_jump;
+
 // Only use below for map ent compatibility.
 .float reload_shotgun;
 .float reload_super_shotgun;
