@@ -996,6 +996,13 @@ void () DecodeLevelParms = {
         // Must be after we've set up conditional options (e.g. hwguy reload).
         FO_Weapons_Init();
         InitFppProjectiles();
+
+        // Optional test change: "localinfo qwtf_noconceffect 1" makes all
+        // classes (not just Medic) immune to the concussion grenade's
+        // disorientation/movement-impairing effect. The explosion's push
+        // is unaffected. Off by default. Synced to clients automatically
+        // via TFL_SendConfig.
+        tf_config.qwtf_noconceffect = CF_GetSetting("qwtf_noconceffect", "qwtf_noconceffect", "0");
     }
 
     if (parm11)

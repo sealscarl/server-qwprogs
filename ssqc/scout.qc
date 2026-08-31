@@ -818,14 +818,21 @@ void (entity inflictor, entity attacker, float bounce,
                         if (head.flags & FL_ONGROUND)
                             head.flags = head.flags - FL_ONGROUND;
                     } else {
-                        if (head.playerclass == PC_MEDIC)
+                        if (head.playerclass == PC_MEDIC || tf_config.qwtf_noconceffect)
                         {
                             if (NB_UseNewConc() || NB_NoCap()) {
                                 head = head.chain;
                                 continue;
                             }
 
-                            if (medicnocuss) {
+                            // Medic keeps its existing "medicnocuss" gate;
+                            // under qwtf_noconceffect, every other class
+                            // gets the same immunity from the
+                            // disorientation effect (movement-impairing
+                            // conc), while still taking the explosion's
+                            // push and the same post-landing speed
+                            // throttle medic already uses.
+                            if (head.playerclass != PC_MEDIC || medicnocuss) {
                                 entity speedbump;
                                 speedbump = spawn();
                                 speedbump.think = CussSpeedBump;
