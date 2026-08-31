@@ -698,7 +698,16 @@ void () TeamFortress_Scan = {
 void CussSpeedBump()
 {
     entity p = self.owner;
-    self.nextthink = time + .3;
+
+    // Under qwtf_newconcthrottle, check more often so ground friction
+    // between checks can't erode speed far below the 1000ups floor before
+    // it's corrected again (0.3s left enough of a gap that friction could
+    // drop a player from exactly 1000 down into the 950-985 range before
+    // the next check). Scale up the iteration cutoff to match, so the
+    // total active window stays about the same (~2.7s).
+    float interval = tf_config.qwtf_newconcthrottle ? 0.1 : 0.3;
+    float max_iterations = tf_config.qwtf_newconcthrottle ? 27 : 9;
+    self.nextthink = time + interval;
 
     if (!self.cnt) {
         makevectors(p.v_angle);
@@ -710,11 +719,35 @@ void CussSpeedBump()
             self.cnt = TRUE;
     } else {
         self.cnt2++;
-        if (vlen(p.velocity) > 1000)
-            p.velocity *= 0.9;
+        if (tf_config.qwtf_newconcthrottle) {
+            // Ramp-sliding (and the speedometer players watch for it) is a
+            // horizontal-speed concept, so measure and clamp that
+            // specifically rather than full 3D velocity magnitude - full 3D
+            // speed can read well above 1000 from vertical motion alone
+            // while horizontal speed is still under the floor.
+            vector horiz_vel = p.velocity;
+            horiz_vel_z = 0;
+            float horiz_speed = vlen(horiz_vel);
+
+            if (horiz_speed > 1000) {
+                // Decay toward 1000ups but never below it, so ramp-sliding
+                // (which needs >=1000ups horizontal) stays available after
+                // a landing.
+                float newspeed = horiz_speed * 0.9;
+                if (newspeed < 1000)
+                    newspeed = 1000;
+
+                vector new_horiz = normalize(horiz_vel) * newspeed;
+                p.velocity_x = new_horiz_x;
+                p.velocity_y = new_horiz_y;
+            }
+        } else {
+            if (vlen(p.velocity) > 1000)
+                p.velocity *= 0.9;
+        }
     }
 
-    if (self.cnt2 > 9)
+    if (self.cnt2 > max_iterations)
         dremove(self);
 }
 

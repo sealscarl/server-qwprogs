@@ -996,6 +996,14 @@ void () DecodeLevelParms = {
         // Must be after we've set up conditional options (e.g. hwguy reload).
         FO_Weapons_Init();
         InitFppProjectiles();
+
+        // Optional test change: "localinfo qwtf_newconcthrottle 1" changes
+        // the post-concussion-landing speed throttle (currently applies to
+        // Medic only) to have a 1000ups horizontal-speed floor, so it never
+        // throttles a player below ramp-sliding speed, and checks more
+        // frequently to hold that floor more precisely. Off by default.
+        // Synced to clients automatically via TFL_SendConfig.
+        tf_config.qwtf_newconcthrottle = CF_GetSetting("qwtf_newconcthrottle", "qwtf_newconcthrottle", "0");
     }
 
     if (parm11)
