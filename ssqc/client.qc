@@ -996,6 +996,11 @@ void () DecodeLevelParms = {
         // Must be after we've set up conditional options (e.g. hwguy reload).
         FO_Weapons_Init();
         InitFppProjectiles();
+
+        // Optional test change: "localinfo qwtf_fastrockets 1" increases
+        // Soldier rocket and Pyro incendiary projectile speed. Off by
+        // default. Synced to clients automatically via TFL_SendConfig.
+        tf_config.qwtf_fastrockets = CF_GetSetting("qwtf_fastrockets", "qwtf_fastrockets", "0");
     }
 
     if (parm11)

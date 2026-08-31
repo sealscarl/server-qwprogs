@@ -1093,7 +1093,7 @@ void W_FireRocket(vector org, vector v_ang, float use_ctime=0) = {
     proj.solid = SOLID_BBOX;
 
     makevectors(v_ang);
-    proj.velocity = v_forward * FPP_Get(FPP_ROCKET)->speed;
+    proj.velocity = v_forward * FPP_Speed(FPP_ROCKET);
     proj.angles = vectoangles(proj.velocity);
 
     proj.touch = T_MissileTouch;

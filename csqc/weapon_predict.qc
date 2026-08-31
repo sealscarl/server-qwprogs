@@ -1530,7 +1530,7 @@ entity PP_CreateProjectile(int fpp_type, vector org, float cp_flags=0) {
   proj.predraw = PP_PredrawPredicted;
   proj.drawmask = MASK_PRED_PROJECTILE;
 
-  float proj_speed = FPP_Get(fpp_type)->speed;
+  float proj_speed = FPP_Speed(fpp_type);
   if (!FPP_IsGrenade(fpp_type)) {
       proj.velocity = v_forward * proj_speed;
   } else if (cp_flags & CP_DROP) {
