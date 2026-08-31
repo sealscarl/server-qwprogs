@@ -13,7 +13,7 @@ float (string ps_short, string ps_setting, string ps_default) CF_GetSetting;
 float IsFeigned(entity ent);
 
 void (entity inflictor, entity attacker, float bounce,
-      entity ignore) T_RadiusBounce;
+      entity ignore, entity skip_push_for) T_RadiusBounce;
 entity(entity scanner, float scanrange, float enemies,
        float friends) T_RadiusScan;
 
@@ -695,6 +695,82 @@ void () TeamFortress_Scan = {
     return;
 };
 
+// Handheld concussion jumping (qwtf_hhconc): Scout and Medic can hold a
+// primed concussion grenade until it detonates on their own body, instead of
+// throwing it, to get a deliberate, capped movement boost.
+//
+// The concussion grenade's normal push (T_RadiusBounce) computes direction
+// from (target position - explosion position); at zero distance (exploding
+// on your own body) that's degenerate and gives little or no push. So this
+// uses a dedicated push instead, along the player's own momentum direction
+// at the moment of explosion (matching how a held frag/hand grenade jump
+// feels: you're boosted further along whatever direction you're already
+// moving, with no dependence on aim), and caps the result without ever
+// slowing the player down if they were already moving faster.
+//
+// The horizontal cap/boost amount and vertical lift are read live from
+// localinfo (via CF_GetSetting) rather than baked in as constants, so they
+// can be tuned on a running server with "rcon localinfo <key> <value>"
+// without needing a rebuild or reconnect:
+//   qwtf_hhconc_cap   - horizontal speed cap/boost amount (default 750)
+//   qwtf_hhconc_vlift - additional vertical lift amount (default 500)
+float IsHandheldConcJumpClass(float pc) {
+    return pc == PC_SCOUT || pc == PC_MEDIC;
+}
+
+void FO_HandheldConcJump(entity player) {
+    float cap_amount = CF_GetSetting("qwtf_hhconc_cap", "qwtf_hhconc_cap", "750");
+    float vlift_amount = CF_GetSetting("qwtf_hhconc_vlift", "qwtf_hhconc_vlift", "500");
+
+    vector vel = player.velocity;
+    vector horiz_vel = vel;
+    horiz_vel_z = 0;
+    float horiz_speed = vlen(horiz_vel);
+
+    if (horiz_speed > 1) {
+        // Has horizontal momentum: boost along that direction. The cap
+        // is applied to horizontal speed specifically (the same
+        // horizontal-only way movement speed is normally measured/read),
+        // so this reliably reaches the intended speed regardless of how
+        // much vertical motion is mixed in - never slowed below whatever
+        // horizontal speed the player already had.
+        vector horiz_dir = normalize(horiz_vel);
+        vector new_horiz = horiz_vel + horiz_dir * cap_amount;
+        float new_horiz_speed = vlen(new_horiz);
+        float horiz_cap = max(cap_amount, horiz_speed);
+        if (new_horiz_speed > horiz_cap)
+            new_horiz = new_horiz * (horiz_cap / new_horiz_speed);
+
+        player.velocity_x = new_horiz_x;
+        player.velocity_y = new_horiz_y;
+
+        // Small additional vertical lift on top, so the jump has some arc
+        // instead of being perfectly flat - but only when not already
+        // falling, so a downward-angled jump doesn't fight the fall with an
+        // upward kick.
+        if (vel_z >= 0)
+            player.velocity_z = vel_z + vlift_amount;
+    } else {
+        // No horizontal momentum to derive a direction from (e.g. standing
+        // still, or moving purely vertically): boost straight up/down
+        // along whatever vertical motion already exists instead.
+        float vert_dir = (vel_z < 0) ? -1 : 1;
+        float new_vert = vel_z + vert_dir * cap_amount;
+        float vert_cap = max(cap_amount, fabs(vel_z));
+        if (fabs(new_vert) > vert_cap)
+            new_vert = vert_dir * vert_cap;
+
+        player.velocity_z = new_vert;
+    }
+
+    // Without this, the engine's ground-movement code can immediately
+    // re-clip/dampen the velocity we just set on the very next physics tick
+    // - the same reason the concussion explosion's own push (T_RadiusBounce)
+    // clears this flag for anyone it pushes.
+    if (player.flags & FL_ONGROUND)
+        player.flags -= FL_ONGROUND;
+}
+
 void CussSpeedBump()
 {
     entity p = self.owner;
@@ -769,7 +845,7 @@ static void UpdateClientConcussion(entity player, float duration) {
 }
 
 void (entity inflictor, entity attacker, float bounce,
-      entity ignore) T_RadiusBounce = {
+      entity ignore, entity skip_push_for) T_RadiusBounce = {
     local float actual_cuss_time = cussgrentime;
     local float distance;
     local float points;
@@ -807,9 +883,19 @@ void (entity inflictor, entity attacker, float bounce,
                     && (head.classname != "building_sentrygun")
                     && (head.classname != "building_sentrygun_base")
                     && (points > 0)) {
-                    head.velocity = org - inflictor.origin;
-                    head.velocity = head.velocity * (points / 20);
-                    Predict_AddFilterEnt(head, inflictor);
+                    if (head != skip_push_for) {
+                        head.velocity = org - inflictor.origin;
+                        head.velocity = head.velocity * (points / 20);
+                        Predict_AddFilterEnt(head, inflictor);
+                    }
+                    // skip_push_for (the handheld conc jumper) already had
+                    // a dedicated, deliberate push applied - this generic
+                    // distance-based formula is near-zero/degenerate at
+                    // point-blank range anyway, and would otherwise
+                    // overwrite (not add to) the jump's velocity once this
+                    // explosion actually fires a fraction of a second
+                    // later. They still get the immunity/speedbump
+                    // treatment below like anyone else.
 
                     NB_ConcCapAction(head, head.playerclass, &head.tfstate,
                                      time, &head.conc_cap_time, kLaunch);
@@ -818,14 +904,22 @@ void (entity inflictor, entity attacker, float bounce,
                         if (head.flags & FL_ONGROUND)
                             head.flags = head.flags - FL_ONGROUND;
                     } else {
-                        if (head.playerclass == PC_MEDIC)
+                        // Medic is always immune (existing behavior).
+                        // qwtf_hhconc makes the handheld-jumper immune to
+                        // their own blast specifically (skip_push_for) -
+                        // you shouldn't get disoriented by your own
+                        // deliberate self-jump.
+                        float immune = (head.playerclass == PC_MEDIC) ||
+                            (tf_config.qwtf_hhconc && head == skip_push_for);
+
+                        if (immune)
                         {
                             if (NB_UseNewConc() || NB_NoCap()) {
                                 head = head.chain;
                                 continue;
                             }
 
-                            if (medicnocuss) {
+                            if (head.playerclass != PC_MEDIC || medicnocuss) {
                                 entity speedbump;
                                 speedbump = spawn();
                                 speedbump.think = CussSpeedBump;

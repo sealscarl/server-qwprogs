@@ -996,6 +996,19 @@ void () DecodeLevelParms = {
         // Must be after we've set up conditional options (e.g. hwguy reload).
         FO_Weapons_Init();
         InitFppProjectiles();
+
+        // Optional test change: "localinfo qwtf_hhconc 1" lets Scout and
+        // Medic hold a primed concussion grenade until it detonates on
+        // their own body (instead of throwing it) to get a deliberate,
+        // capped movement boost. Off by default. Synced to clients
+        // automatically via TFL_SendConfig.
+        //
+        // The horizontal speed cap/boost and vertical lift amounts are
+        // read live from localinfo (not cached here), so they can be
+        // tuned with "rcon localinfo qwtf_hhconc_cap <n>" and
+        // "rcon localinfo qwtf_hhconc_vlift <n>" on a running server
+        // without a rebuild or reconnect. Defaults: cap 750, vlift 500.
+        tf_config.qwtf_hhconc = CF_GetSetting("qwtf_hhconc", "qwtf_hhconc", "0");
     }
 
     if (parm11)

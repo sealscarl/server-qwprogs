@@ -1206,7 +1206,7 @@ void RenderExplosion(vector origin) {
     multicast(origin, MULTICAST_PHS);
 }
 void T_RadiusBounce(entity inflictor, entity attacker, float bounce,
-                    entity ignore);
+                    entity ignore, entity skip_push_for);
 
 // REQUIRES: e.gren_type is set and supported by FO_GrenGetExp
 void FO_GrenExplode(entity e) {
@@ -1214,10 +1214,17 @@ void FO_GrenExplode(entity e) {
     ASSERTF_TRUE(FO_GrenGetExp(e.fpp.gren_type, exp));
 
     deathmsg = exp.deathmsg;
+
+    // The handheld concussion jump (qwtf_hhconc) already applied a
+    // deliberate push to the jumper directly; don't let this explosion's
+    // generic distance-based push overwrite it a fraction of a second
+    // later - see T_RadiusBounce's skip_push_for handling.
+    entity skip_push_for = self.qwtf_hhconc_proj ? self.owner : world;
+
     if (exp.type == kRadiusDamage)
         T_RadiusDamage(self, self.owner, exp.dmg, world);
     else if (exp.type == kRadiusBounce)
-        T_RadiusBounce(self, self.owner, exp.dmg, world);
+        T_RadiusBounce(self, self.owner, exp.dmg, world, skip_push_for);
 
     RenderExplosion(e.origin);
 }

@@ -229,6 +229,11 @@ float coop;
 
 .float clip_fired[TF_NUM_SLOTS];
 
+// qwtf_hhconc: marks a self-detonated (handheld) concussion grenade
+// projectile, so its explosion knows to skip overwriting the jumper's
+// velocity (see T_RadiusBounce's skip_push_for handling).
+.float qwtf_hhconc_proj;
+
 // Assault Cannon
 .float heat;
 
